@@ -2,7 +2,7 @@
 
 Rede social de Minecraft para jogadores, criadores e builders: feed com fotos e vídeos, vídeos curtos em tela cheia, perfil personalizável, Studio, Marketplace, comunidades, conversas e Instantes.
 
-> **Estado atual:** protótipo de interface. Todos os dados ficam **no navegador** (localStorage e IndexedDB). Não há servidor, banco de dados ou autenticação real. Veja [docs/ARQUITETURA.md](docs/ARQUITETURA.md#limites-do-protótipo).
+> **Estado atual:** há um protótipo web e uma interface Android em React Native/Expo. Ambos usam dados de demonstração e não têm servidor, banco de dados ou autenticação real. A versão web guarda dados no navegador; a versão mobile mantém interações apenas durante a sessão. Veja [docs/ARQUITETURA.md](docs/ARQUITETURA.md#limites-do-protótipo) e [mobile/README.md](mobile/README.md).
 
 ## Estrutura do projeto
 
@@ -18,6 +18,7 @@ axolot/
 │   └── check.sh        # Verifica sintaxe e gera o build
 ├── tests/
 │   └── smoke_test.py   # Abre todas as telas e falha em erros de JS
+├── mobile/              # Interface Android em React Native com Expo
 ├── docs/
 │   └── ARQUITETURA.md  # Rotas, modelo de dados, como adicionar funções
 ├── dist/               # Build gerado (não versionar)
@@ -35,6 +36,18 @@ Não precisa instalar nada para ver o app:
 2. Abra `dist/axolot.html` no navegador.
 
 Para desenvolver, edite `css/styles.css` e `js/app.js` e recarregue a página.
+
+## Aplicativo Android (React Native)
+
+A interface mobile está em `mobile/` e usa Expo com TypeScript:
+
+```bash
+cd mobile
+npm install
+npx expo start
+```
+
+Use um emulador Android ou Expo Go para testar. O aplicativo é somente front-end, com conteúdo fictício e estado temporário local; ainda não está pronto para publicação na Play Store. Consulte [mobile/README.md](mobile/README.md) para detalhes.
 
 ## Verificações
 

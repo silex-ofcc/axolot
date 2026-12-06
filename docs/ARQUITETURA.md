@@ -92,6 +92,12 @@ Estes pontos exigem servidor antes de lançar:
 - **Denúncias e bloqueios:** ficam no aparelho e não são revisados por ninguém.
 - **Pagamentos e pedidos:** o Marketplace só abre o link informado.
 
+## Interface Android
+
+O diretório `mobile/` contém uma interface separada em React Native com Expo e TypeScript. Ela reaproveita o conceito visual e o conteúdo de demonstração do protótipo web, mas não compartilha código de interface com `index.html`, `css/styles.css` ou `js/app.js`.
+
+As telas mobile são navegadas por estado local em `mobile/App.tsx`. Curtidas, itens salvos, participações, mensagens e publicações demonstrativas não são persistidos nem sincronizados. Não existe API, autenticação ou upload conectado. Para rodar e ver os limites dessa versão, consulte `mobile/README.md`.
+
 ## Próximos passos sugeridos
 
 1. Separar `app.js` em módulos ES (`data/`, `views/`, `actions/`, `ui/`) e remover as funções duplicadas.

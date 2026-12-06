@@ -3,6 +3,8 @@
 Requisitos:  pip install playwright && playwright install chromium
 Uso:         python3 tests/smoke_test.py
 """
+import hashlib
+import json
 import pathlib
 from playwright.sync_api import sync_playwright
 
@@ -16,6 +18,56 @@ def main():
     erros = []
     with sync_playwright() as p:
         navegador = p.chromium.launch()
+
+        pagina = navegador.new_page()
+        pagina.goto(ARQUIVO.as_uri())
+        pagina.evaluate("lgSheet()")
+        pagina.locator('[data-a="lgt"][data-i="signup"]').click()
+        pagina.locator("#lgn").fill("Conta Demo")
+        pagina.locator("#lgu").fill("contademo")
+        pagina.locator("#lgb").fill("1990-01-01")
+        senha = "SenhaUnicaDeTeste-2026"
+        pagina.locator("#lgp").fill(senha)
+        pagina.locator("form[data-f='lgform'] .lg-main").click()
+        pagina.wait_for_function(
+            "() => { const d = JSON.parse(localStorage.getItem('axolot-v4') || '{}'); return !!(d.acc && d.acc.ph); }",
+            timeout=15000,
+        )
+        credencial = pagina.evaluate("JSON.parse(localStorage.getItem('axolot-v4')).acc")
+        if not credencial["ph"].startswith("pbkdf2-sha256$600000$"):
+            erros.append("senha local sem PBKDF2 e salt")
+        if "h" in credencial or senha in str(credencial):
+            erros.append("credencial em formato legado ou senha em texto puro")
+        pagina.close()
+
+        pagina = navegador.new_page()
+        senha_legada = "SenhaLegadaDeTeste-2026"
+        hash_legado = hashlib.sha256(f"axolot:legado:{senha_legada}".encode()).hexdigest()
+        estado_legado = json.dumps({
+            "acc": {
+                "user": "legado",
+                "name": "Conta legada",
+                "birth": "1990-01-01",
+                "teen": False,
+                "h": hash_legado,
+                "in": False,
+            }
+        })
+        pagina.add_init_script(f"localStorage.setItem('axolot-v4', {json.dumps(estado_legado)});")
+        pagina.goto(ARQUIVO.as_uri())
+        pagina.evaluate("lgSheet()")
+        pagina.locator("#lgu").fill("legado")
+        pagina.locator("#lgp").fill(senha_legada)
+        pagina.locator("form[data-f='lgform'] .lg-main").click()
+        pagina.wait_for_function(
+            "() => { const d = JSON.parse(localStorage.getItem('axolot-v4') || '{}'); return !!(d.acc && d.acc.ph); }",
+            timeout=15000,
+        )
+        credencial_legada = pagina.evaluate("JSON.parse(localStorage.getItem('axolot-v4')).acc")
+        if "h" in credencial_legada or not credencial_legada["ph"].startswith("pbkdf2-sha256$600000$"):
+            erros.append("hash legado não foi migrado para PBKDF2")
+        pagina.close()
+
         for largura, altura in [(1280, 860), (390, 844)]:
             pagina = navegador.new_page(viewport={"width": largura, "height": altura})
             pagina.on("pageerror", lambda e: erros.append(str(e)))

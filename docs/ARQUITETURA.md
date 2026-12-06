@@ -63,7 +63,7 @@ O arquivo é dividido em blocos, na ordem em que são carregados:
 |---|---|
 | `pf` | Perfil: nome, usuário, bio, foto, banner, moldura, fonte, efeito, links, cartão de servidor |
 | `prefs` | Preferências: tema, cor de destaque, ícones, `msgf`, `priv`, `pause`, `night`, `snd`, `biz` |
-| `acc` | Conta local: usuário, nome, data de nascimento, `teen`, hash da senha, `in` (logado) |
+| `acc` | Conta de demonstração local: usuário, nome, data de nascimento, `teen`, hash PBKDF2 local e `in` (logado) |
 | `mine` | Publicações suas (feed, vídeos curtos, enquetes) |
 | `lk`, `sv`, `col` | Curtidas, salvos e coleção de cada publicação |
 | `fo` | Quem você segue (`{usuario: true}`) |
@@ -86,7 +86,9 @@ Vídeos enviados pelo usuário ficam no **IndexedDB** (banco `axolot`, loja `v`)
 Estes pontos exigem servidor antes de lançar:
 
 - **Dados locais:** publicações, curtidas, comentários e mensagens não chegam a outras pessoas.
-- **Autenticação:** a senha é guardada como hash SHA-256 no próprio aparelho. Não há recuperação de senha nem login em outro dispositivo.
+- **Autenticação:** o login web é somente uma demonstração local, não autentica uma conta real. O hash PBKDF2 com salt fica no `localStorage`, que não é criptografado; hashes SHA-256 legados são atualizados após um login bem-sucedido. Não use senha real ou reutilizada. Não há recuperação de senha nem login em outro dispositivo.
+- **Armazenamento no navegador:** perfil, conversas e mídia da demonstração ficam no `localStorage`/IndexedDB do navegador e podem ser acessados por outras pessoas com acesso ao mesmo perfil do dispositivo. Limpe os dados do site em aparelhos compartilhados.
+- **Serviços externos:** a página web carrega fontes do Google Fonts; isso envia a requisição e metadados de conexão, como o endereço IP, ao Google. Para evitar essa chamada, hospede fontes localmente ou remova a dependência.
 - **Verificação de idade:** é só a data informada pela pessoa.
 - **Vídeo:** não há transcodificação, então a qualidade é a do arquivo enviado.
 - **Denúncias e bloqueios:** ficam no aparelho e não são revisados por ninguém.
@@ -96,7 +98,7 @@ Estes pontos exigem servidor antes de lançar:
 
 O diretório `mobile/` contém uma interface separada em React Native com Expo e TypeScript. Ela reaproveita o conceito visual e o conteúdo de demonstração do protótipo web, mas não compartilha código de interface com `index.html`, `css/styles.css` ou `js/app.js`.
 
-As telas mobile são navegadas por estado local em `mobile/App.tsx`. Curtidas, itens salvos, participações, mensagens e publicações demonstrativas não são persistidos nem sincronizados. Não existe API, autenticação ou upload conectado. Para rodar e ver os limites dessa versão, consulte `mobile/README.md`.
+As telas mobile são navegadas por rotas em `mobile/src/app/`. Curtidas, itens salvos, participações, mensagens e publicações demonstrativas ficam apenas na memória durante a sessão. Não existe API, autenticação ou upload conectado. A URL e a chave publicável do Supabase não estão no código. Antes de integrar o backend, defina RLS e políticas de acesso; não inclua chaves `service_role` ou senhas no app. Para rodar e ver os limites dessa versão, consulte `mobile/README.md`.
 
 ## Próximos passos sugeridos
 

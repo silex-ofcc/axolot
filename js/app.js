@@ -859,7 +859,14 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&EDIT!==null){EDIT=n
 /* ===== v18: entrada na conta (primeira ação pede login) ===== */
 let PEND=null,LGM='login',LGR='';
 const loggedIn=()=>!!(D.acc&&D.acc.in);
-async function hashPass(user,pass){const str='axolot:'+user+':'+pass;try{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(str));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}catch(e){return btoa(unescape(encodeURIComponent(str)))}}
+const PASS_ITERATIONS=600000;
+const hexBytes=b=>[...b].map(x=>x.toString(16).padStart(2,'0')).join('');
+const unhex=s=>Uint8Array.from(s.match(/.{2}/g)||[],x=>parseInt(x,16));
+const sameHash=(a,b)=>{if(a.length!==b.length)return false;let d=0;for(let i=0;i<a.length;i++)d|=a.charCodeAt(i)^b.charCodeAt(i);return d===0};
+async function derivePass(pass,salt,iterations){if(!globalThis.crypto||!crypto.subtle)throw new Error('Web Crypto unavailable');const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass),'PBKDF2',false,['deriveBits']);return new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt,iterations},k,256))}
+async function hashPass(pass){const salt=crypto.getRandomValues(new Uint8Array(16)),hash=await derivePass(pass,salt,PASS_ITERATIONS);return `pbkdf2-sha256$${PASS_ITERATIONS}$${hexBytes(salt)}$${hexBytes(hash)}`}
+async function verifyPass(user,pass){const stored=D.acc&&D.acc.ph;if(stored){const [alg,roundsText,salt,expected]=stored.split('$'),rounds=Number(roundsText);if(alg!=='pbkdf2-sha256'||!Number.isInteger(rounds)||rounds<100000||rounds>1000000||!/^[a-f0-9]{32}$/i.test(salt)||!/^[a-f0-9]{64}$/i.test(expected))return false;return sameHash(hexBytes(await derivePass(pass,unhex(salt),rounds)),expected.toLowerCase())}
+ const legacy=D.acc&&D.acc.h;if(typeof legacy!=='string'||!/^[a-f0-9]{64}$/i.test(legacy))return false;if(!crypto.subtle)throw new Error('Web Crypto unavailable');const raw=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('axolot:'+user+':'+pass));if(!sameHash(hexBytes(new Uint8Array(raw)),legacy.toLowerCase()))return false;D.acc.ph=await hashPass(pass);delete D.acc.h;save();return true}
 const ageOf=d=>{const b=new Date(d+'T00:00:00'),n=new Date();let a=n.getFullYear()-b.getFullYear();const m=n.getMonth()-b.getMonth();if(m<0||(m===0&&n.getDate()<b.getDate()))a--;return a};
 function lgSheet(){const su=LGM==='signup';
 $('#layer').innerHTML=`<div class="mod" data-a="mc"><div class="box lgcard" role="dialog" aria-modal="true" aria-label="Entrar no Axolot">
@@ -873,7 +880,7 @@ ${su?`<label class="sm mut" for="lgb">Data de nascimento</label><input class="in
 <p class="lg-err" id="lgerr" role="alert"></p>
 <button class="bt p lg-main">${su?'Criar conta':'Entrar'}</button>
 </form>
-<p class="sm mut lg-foot">${su?'Menores de 18 anos têm mensagens só de quem seguem e perfil privado por padrão.':'Sua conta fica neste aparelho.'}</p>
+<p class="sm mut lg-foot">${su?'Conta de demonstração somente neste aparelho; não use senha real ou reutilizada. Menores de 18 anos recebem proteções locais adicionais.':'Conta local de demonstração; não use uma senha real ou reutilizada.'}</p>
 <button class="bt lg-later" data-a="lgx">Agora não</button></div></div>`;
 const f=$('#lgu');if(f)f.focus()}
 function gate(reason,next){PEND=next||null;LGR=reason||'';LGM='login';lgSheet()}
@@ -883,13 +890,13 @@ const user=String(d.user||'').trim().toLowerCase();const pass=String(d.pass||'')
 if(!/^[a-z0-9._]{3,20}$/.test(user)){err('Use de 3 a 20 letras, números, ponto ou _.');return}
 if(pass.length<6){err('A senha precisa ter pelo menos 6 caracteres.');return}
 if(LGM==='login'){if(!D.acc||D.acc.user!==user){err('Não existe conta com esse usuário. Crie uma conta.');return}
- const h=await hashPass(user,pass);if(h!==D.acc.h){err('Senha incorreta.');return}D.acc.in=1;save();lgDone('Bem-vinda(o) de volta!');return}
+ let valid=false;try{valid=await verifyPass(user,pass)}catch(e){err('Não foi possível verificar a senha neste navegador seguro.');return}if(!valid){err('Senha incorreta.');return}D.acc.in=1;save();lgDone('Bem-vinda(o) de volta!');return}
 const name=String(d.name||'').trim();if(name.length<2){err('Coloque um nome de exibição.');return}
 if(!d.birth){err('Informe sua data de nascimento.');return}
 const age=ageOf(d.birth);if(isNaN(age)||age<13){err('Você precisa ter 13 anos ou mais para criar uma conta.');return}
 if(D.acc){err('Já existe uma conta neste aparelho. Entre com ela.');return}
-const h=await hashPass(user,pass);
-D.acc={user,name,birth:d.birth,teen:age<18,h,in:1};D.pf.name=name;D.pf.user=user;
+let ph;try{ph=await hashPass(pass)}catch(e){err('Não foi possível proteger a senha neste ambiente. Abra o app por HTTPS.');return}
+D.acc={user,name,birth:d.birth,teen:age<18,ph,in:1};D.pf.name=name;D.pf.user=user;
 if(age<18){D.prefs.msgf=true;D.prefs.priv=true;D.prefs.pause=true}
 save();lgDone(age<18?'Conta criada. Ela já vem com mais proteção para você.':'Conta criada! Bem-vinda(o) ao Axolot.')}
 function lgDone(msg){closeM();toast(msg);const n=PEND;PEND=null;render();if(n)setTimeout(n,50)}

@@ -19,6 +19,7 @@ axolot/
 ├── tests/
 │   └── smoke_test.py   # Abre todas as telas e falha em erros de JS
 ├── mobile/              # Interface Android em React Native com Expo
+├── supabase/            # Migrações e políticas RLS do backend
 ├── docs/
 │   └── ARQUITETURA.md  # Rotas, modelo de dados, como adicionar funções
 ├── dist/               # Build gerado (não versionar)
@@ -47,7 +48,7 @@ npm install
 npx expo start
 ```
 
-Use um emulador Android ou Expo Go para testar. O aplicativo é somente front-end, com conteúdo fictício e estado temporário local; ainda não está pronto para publicação na Play Store. Consulte [mobile/README.md](mobile/README.md) para detalhes.
+Use um emulador Android ou Expo Go para testar. O app tem Supabase Auth e feed/publicações/curtidas conectados; comunidades, vídeos, comentários e mensagens ainda são telas de demonstração. As migrações e instruções para aplicar o backend estão em [supabase/](supabase) e [mobile/README.md](mobile/README.md). O banco hospedado só recebe alterações depois de aplicar a migração.
 
 ## Verificações
 

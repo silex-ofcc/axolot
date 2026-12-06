@@ -98,7 +98,7 @@ Estes pontos exigem servidor antes de lançar:
 
 O diretório `mobile/` contém uma interface separada em React Native com Expo e TypeScript. Ela reaproveita o conceito visual e o conteúdo de demonstração do protótipo web, mas não compartilha código de interface com `index.html`, `css/styles.css` ou `js/app.js`.
 
-As telas mobile são navegadas por rotas em `mobile/src/app/`. Curtidas, itens salvos, participações, mensagens e publicações demonstrativas ficam apenas na memória durante a sessão. Não existe API, autenticação ou upload conectado. A URL e a chave publicável do Supabase não estão no código. Antes de integrar o backend, defina RLS e políticas de acesso; não inclua chaves `service_role` ou senhas no app. Para rodar e ver os limites dessa versão, consulte `mobile/README.md`.
+As telas mobile são navegadas por rotas em `mobile/src/app/`. O cliente Supabase usa Auth e conecta criação/consulta de publicações de texto e curtidas. A sessão nativa fica em SecureStore. As migrações em `supabase/migrations/` definem RLS para perfis, publicações, curtidas, comentários, seguidores, comunidades, mensagens, bloqueios, denúncias e armazenamento privado. Mensagens, comunidades, comentários, denúncias e mídia ainda não estão conectados às telas. As migrações foram criadas localmente; sua aplicação ao projeto hospedado requer autenticação do Supabase CLI e não é automática. A chave publicável pode estar no APK, mas nunca inclua chaves `service_role`, senha PostgreSQL ou tokens de CLI no app/Git. Para configurar e aplicar, consulte `mobile/README.md`.
 
 ## Próximos passos sugeridos
 

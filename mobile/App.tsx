@@ -1,8 +1,9 @@
 import { StatusBar } from "expo-status-bar";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Alert,
+  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -14,6 +15,10 @@ import {
   TextInput,
   View,
 } from "react-native";
+import type { Session } from "@supabase/supabase-js";
+import AuthScreen from "./src/components/AuthScreen";
+import { fetchFeed, fetchProfile, type FeedPost } from "./lib/social";
+import { isSupabaseConfigured, supabase } from "./lib/supabase";
 
 type Screen =
   | "home"
@@ -35,15 +40,7 @@ type User = {
   initials: string;
 };
 
-type Post = {
-  id: string;
-  userId: string;
-  caption: string;
-  scene: Scene;
-  likes: string;
-  comments: number;
-  tag: string;
-};
+type Post = FeedPost;
 
 const ACCENT = "#e8a0a8";
 const USERS: User[] = [
@@ -52,45 +49,6 @@ const USERS: User[] = [
   { id: "reino", name: "Equipe Reino de Pedra", handle: "reinodepedra", color: "#718951", initials: "RP" },
   { id: "mare", name: "Estúdio Maré", handle: "estudiomare", color: "#397d99", initials: "EM" },
   { id: "pixel", name: "Pixelmar", handle: "pixelmar", color: "#9b657c", initials: "PX" },
-];
-
-const INITIAL_POSTS: Post[] = [
-  {
-    id: "post-1",
-    userId: "lobo",
-    caption: "Sobrevivi 24 horas dentro de uma caverna. O que vocês acham que encontrei?",
-    scene: "cave",
-    likes: "12,4 mil",
-    comments: 38,
-    tag: "#survival",
-  },
-  {
-    id: "post-2",
-    userId: "reino",
-    caption: "Time-lapse da nossa vila medieval. Cada casinha tem uma história.",
-    scene: "village",
-    likes: "8,1 mil",
-    comments: 24,
-    tag: "#construção",
-  },
-  {
-    id: "post-3",
-    userId: "pixel",
-    caption: "Um portal diferente para dar vida nova ao seu mundo.",
-    scene: "nether",
-    likes: "5,6 mil",
-    comments: 17,
-    tag: "#nether",
-  },
-  {
-    id: "post-4",
-    userId: "mare",
-    caption: "Primeira viagem de barco até o fim do mapa. Que vista!",
-    scene: "ocean",
-    likes: "3,2 mil",
-    comments: 12,
-    tag: "#aventura",
-  },
 ];
 
 const COMMUNITIES = [
@@ -203,7 +161,8 @@ function PostCard({
   onLike: () => void;
   onSave: () => void;
 }) {
-  const user = getUser(post.userId);
+  const fallback = getUser(post.userId);
+  const user = { ...fallback, name: post.authorName, handle: post.authorHandle, initials: post.authorName.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase() };
 
   return (
     <View style={styles.postCard}>
@@ -216,7 +175,11 @@ function PostCard({
         <Pressable accessibilityLabel="Mais opções"><Text style={styles.moreButton}>•••</Text></Pressable>
       </View>
       <Text style={styles.postCaption}>{post.caption}</Text>
-      <SceneArt scene={post.scene} />
+      {post.mediaUrl ? (
+        <Image source={{ uri: post.mediaUrl }} style={{ width: "100%", height: 190, borderRadius: 12 }} resizeMode="cover" accessibilityLabel="Mídia da publicação" />
+      ) : (
+        <SceneArt scene={post.scene} />
+      )}
       <View style={styles.postActions}>
         <Pressable onPress={onLike} style={styles.actionButton} accessibilityRole="button" accessibilityLabel="Curtir publicação">
           <Text style={[styles.actionIcon, liked && styles.likedIcon]}>{liked ? "♥" : "♡"}</Text>
@@ -260,30 +223,112 @@ export default function App() {
   const router = useRouter();
   const params = useLocalSearchParams<{ screen?: string }>();
   const screen: Screen = isScreen(params.screen) ? params.screen : "home";
+  const [session, setSession] = useState<Session | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authError, setAuthError] = useState("");
+  const [profile, setProfile] = useState<{ username: string; display_name: string; bio: string } | null>(null);
   const [likes, setLikes] = useState<string[]>([]);
   const [savedPosts, setSavedPosts] = useState<string[]>([]);
   const [joinedCommunities, setJoinedCommunities] = useState<string[]>(["redstone"]);
-  const [followedUsers, setFollowedUsers] = useState<string[]>(["lobo", "reino"]);
+  const [followedUsers, setFollowedUsers] = useState<string[]>([]);
   const [feedFilter, setFeedFilter] = useState("Para você");
   const [search, setSearch] = useState("");
-  const [posts, setPosts] = useState(INITIAL_POSTS);
+  const [posts, setPosts] = useState<Post[]>([]);
+  const [feedRevision, setFeedRevision] = useState(0);
+  const [feedLoading, setFeedLoading] = useState(false);
+  const [feedError, setFeedError] = useState("");
   const [createVisible, setCreateVisible] = useState(false);
   const [newCaption, setNewCaption] = useState("");
+  const [publishing, setPublishing] = useState(false);
   const [selectedChat, setSelectedChat] = useState<string | null>(null);
   const [chatDraft, setChatDraft] = useState("");
   const [sentMessages, setSentMessages] = useState<Record<string, string[]>>({});
   const [profileTab, setProfileTab] = useState("Publicações");
   const [privateProfile, setPrivateProfile] = useState(false);
 
+  useEffect(() => {
+    if (!supabase) {
+      setAuthReady(true);
+      return;
+    }
+
+    let active = true;
+    const client = supabase;
+    void client.auth.getSession().then(({ data, error }) => {
+      if (!active) return;
+      if (error) setAuthError(error.message);
+      setSession(data.session);
+      setAuthReady(true);
+    });
+    const { data: { subscription } } = client.auth.onAuthStateChange((_event, nextSession) => {
+      if (!active) return;
+      setSession(nextSession);
+      setAuthReady(true);
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    const client = supabase;
+    const userId = session?.user.id;
+    if (!client || !userId) {
+      setPosts([]);
+      setLikes([]);
+      setFollowedUsers([]);
+      setProfile(null);
+      return;
+    }
+
+    let active = true;
+    setFeedLoading(true);
+    setFeedError("");
+    void Promise.all([fetchProfile(client, userId), fetchFeed(client, userId)])
+      .then(([nextProfile, feed]) => {
+        if (!active) return;
+        setProfile(nextProfile);
+        setPosts(feed.posts);
+        setLikes(feed.likedIds);
+        setFollowedUsers(feed.followingIds);
+      })
+      .catch((cause: unknown) => {
+        if (!active) return;
+        setFeedError(cause instanceof Error ? cause.message : "Não foi possível carregar o conteúdo.");
+      })
+      .finally(() => {
+        if (active) setFeedLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [session?.user.id, feedRevision]);
+
   const visiblePosts = useMemo(() => {
     if (feedFilter === "Seguindo") return posts.filter((post) => followedUsers.includes(post.userId));
-    if (feedFilter === "Comunidade") return posts.filter((post) => post.tag === "#construção" || post.tag === "#survival");
-    if (feedFilter === "Marketplace") return posts.filter((post) => post.userId === "pixel" || post.userId === "mare");
+    if (feedFilter === "Comunidade") return posts.filter((post) => post.tag !== "#minecraft");
+    if (feedFilter === "Marketplace") return [];
     return posts;
   }, [feedFilter, followedUsers, posts]);
 
-  const toggleLike = (id: string) => {
-    setLikes((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]);
+  const toggleLike = async (id: string) => {
+    const client = supabase;
+    const userId = session?.user.id;
+    if (!client || !userId) return;
+    const wasLiked = likes.includes(id);
+    setLikes((current) => wasLiked ? current.filter((value) => value !== id) : [...current, id]);
+    try {
+      const result = wasLiked
+        ? await client.from("post_likes").delete().eq("post_id", id).eq("user_id", userId)
+        : await client.from("post_likes").insert({ post_id: id, user_id: userId });
+      if (result.error) throw result.error;
+    } catch (cause) {
+      setLikes((current) => wasLiked ? [...current, id] : current.filter((value) => value !== id));
+      Alert.alert("Não foi possível curtir", cause instanceof Error ? cause.message : "Tente novamente.");
+    }
   };
 
   const toggleSaved = (id: string) => {
@@ -295,19 +340,35 @@ export default function App() {
     router.replace({ pathname: "/[screen]", params: { screen: next } });
   };
 
-  const publishPost = () => {
+  const publishPost = async () => {
     const caption = newCaption.trim();
     if (!caption) {
       Alert.alert("Escreva uma legenda", "Adicione um texto antes de publicar.");
       return;
     }
-    setPosts((current) => [
-      { id: `local-${Date.now()}`, userId: "bia", caption, scene: "plains", likes: "0", comments: 0, tag: "#meumundo" },
-      ...current,
-    ]);
+    const client = supabase;
+    const userId = session?.user.id;
+    if (!client || !userId || publishing) return;
+    setPublishing(true);
+    const tags = [...caption.matchAll(/#[a-zA-Z0-9_]{2,30}/g)].slice(0, 5).map(([tag]) => tag.toLowerCase());
+    try {
+      const { error } = await client.from("posts").insert({
+        author_id: userId,
+        body: caption,
+        tags,
+        visibility: "public",
+      });
+      if (error) throw error;
+    } catch (cause) {
+      Alert.alert("Não foi possível publicar", cause instanceof Error ? cause.message : "Tente novamente.");
+      return;
+    } finally {
+      setPublishing(false);
+    }
     setNewCaption("");
     setFeedFilter("Para você");
     setCreateVisible(false);
+    setFeedRevision((revision) => revision + 1);
     router.replace({ pathname: "/[screen]", params: { screen: "home" } });
   };
 
@@ -328,6 +389,18 @@ export default function App() {
   const toggleFollow = (id: string) => {
     setFollowedUsers((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]);
   };
+
+  if (!authReady) {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <StatusBar style="light" />
+        <View style={styles.authLoading}><Text style={styles.mutedText}>Conectando ao Axolot…</Text></View>
+      </SafeAreaView>
+    );
+  }
+  if (!session) {
+    return <AuthScreen client={supabase} authError={authError} />;
+  }
 
   const renderHome = () => (
     <>
@@ -359,15 +432,17 @@ export default function App() {
           onSave={() => toggleSaved(post.id)}
         />
       ))}
-      {visiblePosts.length === 0 && <EmptyHint text="Ainda não há publicações nesta aba." />}
+      {feedError ? <EmptyHint text={`Erro ao carregar o feed: ${feedError}`} /> : null}
+      {feedLoading ? <EmptyHint text="Carregando publicações…" /> : null}
+      {!feedLoading && !feedError && visiblePosts.length === 0 && <EmptyHint text="Ainda não há publicações nesta aba." />}
     </>
   );
 
   const renderExplore = () => {
     const results = posts.filter((post) => {
-      const user = getUser(post.userId);
+      const user = { ...getUser(post.userId), name: post.authorName };
       const term = search.trim().toLowerCase();
-      return !term || `${post.caption} ${post.tag} ${user.name}`.toLowerCase().includes(term);
+      return !term || `${post.caption} ${post.tag} ${user.name} ${post.authorHandle}`.toLowerCase().includes(term);
     });
 
     return (
@@ -457,15 +532,15 @@ export default function App() {
     <>
       <View style={styles.profileCover}>
         <SceneArt scene="plains" height={168} />
-        <View style={styles.profileAvatarWrap}><Avatar user={USERS[0]} size={78} /></View>
+        <View style={styles.profileAvatarWrap}><Avatar user={{ ...USERS[0], name: profile?.display_name ?? session.user.user_metadata.display_name ?? "Jogador", handle: profile?.username ?? "jogador" }} size={78} /></View>
         <Pressable style={styles.profileSettings} onPress={() => navigate("settings")}><Text style={styles.profileSettingsText}>⚙</Text></Pressable>
       </View>
       <View style={styles.profileInfo}>
         <View style={styles.profileNameRow}>
-          <View><Text style={styles.profileName}>Bia Thumbs</Text><Text style={styles.mutedText}>@biathumbs</Text></View>
+          <View><Text style={styles.profileName}>{profile?.display_name ?? session.user.user_metadata.display_name ?? "Jogador"}</Text><Text style={styles.mutedText}>@{profile?.username ?? "jogador"}</Text></View>
           <Pressable style={styles.outlineButton} onPress={() => Alert.alert("Perfil", "A edição do perfil será conectada numa próxima etapa.")}><Text style={styles.outlineButtonText}>Editar perfil</Text></Pressable>
         </View>
-        <Text style={styles.profileBio}>Criando mundos e histórias bloco por bloco. 🎮</Text>
+        <Text style={styles.profileBio}>{profile?.bio || "Conte sua história de Minecraft para a comunidade."}</Text>
         <Text style={styles.profileLink}>⌖  Brasil  ·  axolot.app/biathumbs</Text>
         <View style={styles.profileStats}>
           <View><Text style={styles.statNumber}>{posts.length + 18}</Text><Text style={styles.mutedText}>publicações</Text></View>
@@ -559,7 +634,7 @@ export default function App() {
     <>
       <SectionTitle title="Studio" subtitle="Seu espaço de criação." />
       <View style={styles.studioHero}><SceneArt scene="art" height={210} /><View style={styles.studioBadge}><Text style={styles.studioBadgeText}>PORTFÓLIO DO CRIADOR</Text></View></View>
-      <Text style={styles.studioTitle}>Bia Thumbs</Text>
+      <Text style={styles.studioTitle}>{profile?.display_name ?? session.user.user_metadata.display_name ?? "Seu Studio"}</Text>
       <Text style={styles.studioLead}>Identidade visual para quem transforma ideias em mundos.</Text>
       <View style={styles.studioTags}><Pill label="Thumbnails" /><Pill label="Banners" /><Pill label="Logos" /></View>
       <Text style={styles.sectionHeading}>Trabalhos em destaque</Text>
@@ -585,6 +660,14 @@ export default function App() {
       </Pressable>
       <View style={styles.settingsNote}><Text style={styles.settingsNoteTitle}>Protótipo de interface</Text><Text style={styles.mutedText}>Estas preferências são apenas demonstração e ainda não são salvas após fechar o app.</Text></View>
       <Pressable style={styles.outlineButton} onPress={() => navigate("profile")}><Text style={styles.outlineButtonText}>Voltar ao perfil</Text></Pressable>
+      <Pressable style={styles.signOutButton} onPress={async () => {
+        try {
+          const { error } = await supabase!.auth.signOut();
+          if (error) throw error;
+        } catch (cause) {
+          Alert.alert("Não foi possível sair", cause instanceof Error ? cause.message : "Tente novamente.");
+        }
+      }}><Text style={styles.signOutText}>Sair da conta</Text></Pressable>
     </>
   );
 
@@ -669,7 +752,9 @@ export default function App() {
               maxLength={240}
               textAlignVertical="top"
             />
-            <Pressable style={styles.primaryButton} onPress={publishPost}><Text style={styles.primaryButtonText}>Publicar</Text></Pressable>
+            <Pressable style={[styles.primaryButton, publishing && styles.primaryDisabled]} onPress={publishPost} disabled={publishing}>
+              <Text style={styles.primaryButtonText}>{publishing ? "Publicando…" : "Publicar"}</Text>
+            </Pressable>
           </View>
         </KeyboardAvoidingView>
       </Modal>
@@ -680,6 +765,7 @@ export default function App() {
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: "#0d0e10" },
   app: { flex: 1, backgroundColor: "#0d0e10" },
+  authLoading: { flex: 1, alignItems: "center", justifyContent: "center" },
   topBar: { height: 58, paddingHorizontal: 18, flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderBottomWidth: 1, borderBottomColor: "#26272a" },
   brand: { flexDirection: "row", alignItems: "center", gap: 9 },
   brandName: { color: "#f5f2ee", fontSize: 22, fontWeight: "800", letterSpacing: -1 },
@@ -820,6 +906,7 @@ const styles = StyleSheet.create({
   studioTags: { flexDirection: "row", gap: 7, marginBottom: 12 },
   primaryButton: { minHeight: 46, alignItems: "center", justifyContent: "center", borderRadius: 11, backgroundColor: ACCENT, marginTop: 16 },
   primaryButtonText: { color: "#1c1517", fontSize: 13, fontWeight: "800" },
+  primaryDisabled: { opacity: 0.65 },
   settingRow: { minHeight: 70, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: "#28292d" },
   settingTitle: { color: "#eee", fontSize: 13, fontWeight: "600", marginBottom: 4 },
   settingValue: { color: ACCENT, fontSize: 12, fontWeight: "700" },
@@ -829,6 +916,8 @@ const styles = StyleSheet.create({
   toggleKnobOn: { alignSelf: "flex-end", backgroundColor: ACCENT },
   settingsNote: { backgroundColor: "#191a1e", padding: 14, borderRadius: 12, marginTop: 20, gap: 5, marginBottom: 16 },
   settingsNoteTitle: { color: "#f2f0ee", fontSize: 13, fontWeight: "700" },
+  signOutButton: { minHeight: 44, alignItems: "center", justifyContent: "center", marginTop: 8 },
+  signOutText: { color: "#ff8992", fontSize: 13, fontWeight: "700" },
   bottomBar: { minHeight: 62, paddingHorizontal: 11, paddingTop: 7, paddingBottom: Platform.OS === "android" ? 6 : 8, flexDirection: "row", alignItems: "center", justifyContent: "space-around", backgroundColor: "#121316", borderTopWidth: 1, borderTopColor: "#292a2e" },
   navItem: { minWidth: 46, alignItems: "center", justifyContent: "center", gap: 1 },
   navIcon: { color: "#8f9097", fontSize: 22, lineHeight: 25 },

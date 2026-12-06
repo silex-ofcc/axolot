@@ -34,13 +34,25 @@ npm run lint
 - Mensagens de demonstração e notificações.
 - Configurações de perfil de demonstração.
 
-As ações e mensagens criadas ficam somente na memória durante a sessão. Não há upload de mídia, pagamentos, login ou persistência entre aberturas.
+As telas de demonstração e preferências locais não persistem entre sessões. O feed, a publicação de texto e as curtidas usam o Supabase configurado.
 
 ## Supabase e segredos
 
-O projeto mobile ainda não está conectado ao Supabase. O arquivo `.env.example` mostra apenas nomes de variáveis, sem credenciais reais. Valores `EXPO_PUBLIC_*` são incorporados ao app e podem ser vistos por quem instalar o APK; use ali somente a URL do projeto e a chave publicável. Ela não substitui políticas de segurança: ative e teste RLS em todas as tabelas antes de conectar o app.
+O app usa Supabase Auth para criar/entrar em contas e conecta o feed, publicação de texto e curtidas. As migrações estão em `../supabase/migrations/` e incluem perfis, publicações, seguidores, curtidas, comentários, comunidades, mensagens diretas, bloqueios, denúncias e o bucket privado de mídia. Mensagens, comunidades, comentários, denúncias e upload ainda não estão ligados às telas do app.
 
-Nunca inclua no app ou no Git a chave `service_role`, a senha PostgreSQL, tokens de acesso do Supabase CLI ou outros segredos. Guarde-os em variáveis do ambiente de backend/CI. Arquivos `.env` locais são ignorados pelo Git.
+Crie `mobile/.env.local` a partir de `.env.example`, preenchendo a URL e a chave publicável do projeto. Esses valores `EXPO_PUBLIC_*` são incorporados ao APK e podem ser vistos por qualquer pessoa; a chave publicável é apropriada para o cliente somente porque o banco aplica RLS. Não coloque ali a chave `service_role`.
+
+Para aplicar a migração no projeto remoto, rode na raiz do repositório:
+
+```bash
+npx --yes supabase@latest login
+npx --yes supabase@latest link --project-ref SEU_PROJECT_REF
+npx --yes supabase@latest db push
+```
+
+O CLI solicitará autenticação e a senha do banco no terminal; não a envie pelo chat nem a salve no repositório. Antes de testar confirmação de e-mail, adicione `axolot://auth/callback` à lista de Redirect URLs em Auth > URL Configuration no dashboard. A configuração local do CLI não altera essas opções do projeto hospedado.
+
+Nunca inclua no app ou no Git a chave `service_role`, a senha PostgreSQL, tokens de acesso do Supabase CLI ou outros segredos. Arquivos `.env` locais são ignorados pelo Git.
 
 ## Antes da Play Store
 
